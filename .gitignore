@@ -7,3 +7,6 @@ _probe_*.js
 
 # Scratch screenshots taken while validating the panel by hand
 tmp-*.png
+
+# Local security audit notes, not part of the published package
+security_best_practices_report.md
