@@ -264,7 +264,7 @@ const send = async (route, method, body, query = '') => {
       : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
   })
   const response = await route.fetch(request)
-  return { status: response.status, body: await response.json() }
+  return { status: response.status, headers: response.headers, body: await response.json() }
 }
 
 test('the log route answers the entry count with and without the file tail', async () => {
@@ -308,6 +308,11 @@ test('the log route serves the tail and accepts append/clear only', async () => 
     assert.equal(read.body.text, 'hello\n')
     assert.equal(read.body.file.endsWith('settings-search-2026-10-06.log'), true)
     assert.equal(read.body.dir, store.dir)
+    // The tail can hold a user's search text, so no cache may keep it and no
+    // browser may sniff a different type out of it.
+    assert.equal(read.headers.get('cache-control'), 'no-store')
+    assert.equal(read.headers.get('x-content-type-options'), 'nosniff')
+    assert.match(read.headers.get('content-type'), /application\/json; charset=utf-8/)
 
     assert.equal((await send(route, 'POST', { action: 'nope' })).status, 400)
     assert.equal((await send(route, 'POST')).status, 400)
@@ -370,6 +375,44 @@ test('the open action reports the launcher outcome and records the attempt', asy
   } finally {
     cleanup()
   }
+})
+
+test('the open action launches once per cooldown window', async () => {
+  let launches = 0
+  const store = {
+    dir: 'unused',
+    file: 'unused',
+    ensure() {},
+    append() { return 0 },
+    count() { return 0 },
+    clear() { return true },
+    read() { return { text: '', size: 0, truncated: false } },
+    open: async () => { launches += 1; return { failure: undefined, command: 'cmd.exe' } },
+  }
+  const route = createLogRoute(store)
+  const first = await send(route, 'POST', { action: 'open' })
+  const second = await send(route, 'POST', { action: 'open' })
+  assert.equal(first.body.opened, true)
+  assert.equal(second.body.opened, true, 'a second request inside the cooldown still answers ok')
+  assert.equal(launches, 1, 'the cooldown must keep the second request from starting a process')
+})
+
+test('an internal failure reports a stable reason instead of the host message', async () => {
+  const store = {
+    dir: 'unused',
+    file: 'unused',
+    ensure() {},
+    append() { return 0 },
+    count() { throw new Error('C:\\Users\\alice\\boom') },
+    clear() { return true },
+    read() { return { text: '', size: 0, truncated: false } },
+    open: async () => ({ failure: undefined, command: 'cmd.exe' }),
+  }
+  const route = createLogRoute(store)
+  const response = await send(route, 'GET')
+  assert.equal(response.status, 500)
+  assert.equal(response.body.reason, 'internal')
+  assert.equal(response.body.detail, undefined, 'the host exception text must not reach the page')
 })
 
 test('the host half registers the route on the connection fetch registry', () => {
