@@ -15,7 +15,7 @@ const instrumented = source.replace(hook, `
       readIndexCache, serializeHarvest,
       readDshModelConfig, otherPluginFingerprint, DEEP_SLOTS,
       pinyinKeys, tokenMatch, intentKeywords, directMatch,
-      localRelatedKeyword, aiRelatedKeyword,
+      localRelatedKeyword, aiRelatedKeyword, warmAllSections,
       log, flushLogs, discardPendingLogs, sessionLogText, logTarget, readLogCount,
     })
 ${hook}`)
@@ -42,7 +42,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value))
 const ollama = { provider: 'ollama', baseUrl: '', model: 'local-model:7b', apiKey: '' }
 const openai = { provider: 'openai', baseUrl: 'https://example.test/v1', model: 'cloud-model', apiKey: 'test-secret' }
 const anthropic = { ...openai, provider: 'anthropic', baseUrl: 'https://example.test' }
-const modelHook = '      const model = createModel(ctx)'
+const modelHook = '      const indexModel = createModel(ctx)'
 
 const reply = (provider, content = '{"keywords":["Language"]}') => provider === 'ollama'
   ? { message: { role: 'assistant', content }, done: true }
@@ -215,7 +215,7 @@ function load(fetchImpl = async () => json(reply('ollama'))) {
       return fetchImpl(call)
     },
   }
-  const instrumentedModel = instrumented.replace(modelHook, modelHook + '\n    exports.__indexTestModel = model')
+  const instrumentedModel = instrumented.replace(modelHook, modelHook + '\n    exports.__indexTestModel = indexModel')
   vm.runInNewContext(instrumentedModel, sandbox, { filename: 'lib/client.js' })
   const api = handoff.factory(() => ({ createElement: () => null }))
   return { api, calls, sandbox }
@@ -373,6 +373,25 @@ test('the settings-search page and its .sss-vr-label controls stay indexed', () 
     assert.equal(option.slot, 'settings.section')
     assert.equal(option.pageLabel, '设置搜索')
   }
+})
+
+test('the warm pass always receives the index model, never a component model string', () => {
+  // Regression guard for "手动重建索引" failing with
+  // `model.readSections is not a function`: UpdatePanel keeps its own `model`
+  // state (the AI model id), so the index model is bound as `indexModel` and
+  // cannot be shadowed at the call sites.
+  const callees = [...source.matchAll(/warmAllSections\(\s*([A-Za-z_$][\w$]*)/g)].map((match) => match[1])
+  assert.ok(callees.length >= 3, `expected warmAllSections call sites, got ${callees.length}`)
+  for (const callee of callees) {
+    assert.equal(callee, 'indexModel', `warmAllSections receives "${callee}", which may be shadowed by component state`)
+  }
+  assert.ok(/const indexModel = createModel\(ctx\)/.test(source),
+    'the settings index model must be bound as `indexModel`')
+})
+
+test('a rebuild handed a non-model value fails with a message the panel can show', async () => {
+  const { api } = load()
+  await assert.rejects(() => api.warmAllSections('gpt-4'), /settings index model is unavailable/)
 })
 
 test('pinyin keeps known segments after an unknown character', () => {

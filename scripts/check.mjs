@@ -60,6 +60,27 @@ check(versionMatch !== null, 'lib/client.js must define const PKG_VERSION')
 check(versionMatch?.[1] === pkg.version,
   `PKG_VERSION (${versionMatch?.[1]}) must equal package.json version (${pkg.version})`)
 
+// 4b. The index model must reach warmAllSections as the model object. UI
+//     components hold their own `model` string state (the AI model id); passing
+//     that state instead is how "手动重建索引" once failed with
+//     "model.readSections is not a function".
+check(/const indexModel = createModel\(ctx\)/.test(source),
+  'lib/client.js must bind the settings index model as `indexModel`')
+check(!/warmAllSections\(\s*model\b/.test(source),
+  'warmAllSections must receive the indexModel object, not a component `model` string')
+
+// 4c. The nav-row glyph must be registered under the settings page's own id:
+//     the shell renders `settings.section.icon` only for a SECTION with that
+//     id and keeps its fallback gear for anything else, so the two ids have to
+//     match or the icon silently never appears.
+const registeredId = (slot) => new RegExp(`name: '${slot.replaceAll('.', '\\.')}',\\s*\\n\\s*id: '([^']+)'`).exec(source)?.[1]
+const sectionId = registeredId('settings.section')
+const sectionIconId = registeredId('settings.section.icon')
+check(sectionId !== undefined, 'lib/client.js must register a settings.section')
+check(sectionIconId !== undefined, 'lib/client.js must register settings.section.icon')
+check(sectionId === sectionIconId,
+  `settings.section.icon id (${sectionIconId}) must equal the settings.section id (${sectionId})`)
+
 // 5. theme variables: every token the bundle styles with must exist in the DSH
 //    0.2 theme registry (verified against @deepseek-ai/dsh-client-ui-theme).
 //    A token that 0.2 never defines silently falls back to the inherited value.

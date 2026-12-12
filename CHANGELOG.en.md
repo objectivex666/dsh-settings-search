@@ -2,6 +2,20 @@
 
 The changelog is bilingual; see [CHANGELOG.md](./CHANGELOG.md) for the Chinese version.
 
+## v1.14.2
+
+### Features
+- Settings nav icon. The Settings Search row in the settings dialog drops the shell's default gear for the plugin's own magnifier: it registers `settings.section.icon` under the same id as its settings page (`settings-search`). A mismatched id is never rendered, and the shell silently falls back to the gear.
+- Failing index rebuilds report on the page. A failure used to land only in the log; the panel now shows the reason (new `indexFailed` copy, `role="alert"`), and starting another rebuild clears the previous error.
+
+### Fixes
+- A manual index rebuild failed with `model.readSections is not a function`. The plugin settings page (`UpdatePanel`) keeps a `model` state for the AI model name, and it shadowed the index model object, so the rebuild received a string. The model is now bound as `indexModel` and every entry point uses that object, so rebuilding works again.
+- Index model validation. `warmAllSections` raises a readable `settings index model is unavailable` when it is handed anything else, and both warm-up call sites in the search panel now catch it, so that case no longer surfaces as an uncaught exception in the console.
+- Close buttons follow the interface language. The welcome, confirm, popup search, and log viewer buttons hardcoded `Close`, so screen readers read English in a Chinese UI; they now use a new `close` key, and the visible `✕` is unchanged.
+- Self-checks gained two assertion groups: the index model must be bound as `indexModel` and `warmAllSections` must not receive the component's `model`, and `settings.section.icon` must use the same id as `settings.section`. Four regression tests now cover the rebuild entry, the readable error, the log route's response headers and internal errors, and the folder-launch cooldown.
+- Security hardening. Log responses now carry `cache-control: no-store`, `x-content-type-options: nosniff`, and `charset=utf-8`, so the tail cannot be cached; internal failures return a stable `internal` reason instead of the host exception text, with the detail written to the log and `open` failures truncated to 200 characters; and "Open log folder" has a 3 second cooldown, so repeated clicks or a script loop cannot start a row of OS processes.
+- Copy and docs. In-plugin strings, the README, and the contributing guides were rewritten to drop decorative bold, em dashes, and inflated claims, and the per-feature emoji are gone from the README. The README gained a "Security boundaries" section noting that the log is not tamper-evident and that the API key is readable by same-origin scripts; the test count in the contributing guide is corrected to 77.
+
 ## v1.14.1
 
 ### Adapted to Harness 0.2.2-rc.3

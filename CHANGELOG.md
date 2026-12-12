@@ -2,6 +2,20 @@
 
 变更记录为双语：英文见 [CHANGELOG.en.md](./CHANGELOG.en.md)。
 
+## v1.14.2
+
+### 新功能
+- 设置导航图标。设置弹窗左侧导航里「设置搜索」那一行不再用外壳的默认齿轮，换成插件自己的放大镜图标：注册 `settings.section.icon`，id 与设置页一致（`settings-search`）。id 对不上时外壳不会渲染，图标会静默退回齿轮。
+- 设置索引重建失败时在页面上提示。以前失败只会写进日志，现在直接显示原因（新增 `indexFailed` 文案，`role="alert"`），再点一次重建会先清掉上一条错误。
+
+### 修复
+- 手动重建索引报 `model.readSections is not a function`。插件设置页（`UpdatePanel`）里的 `model` 状态（AI 模型名）把索引模型对象遮蔽了，重建拿到的是字符串。索引模型现在绑定为 `indexModel`，各入口统一用这个对象，重建功能恢复可用。
+- 索引模型校验。`warmAllSections` 收到非索引模型时抛出可读的 `settings index model is unavailable`，搜索面板里两处预热调用补了 `catch`，这种情况不会再变成控制台里的未捕获异常。
+- 关闭按钮的读屏标签跟随界面语言。欢迎弹窗、确认弹窗、弹出搜索页和日志查看器的关闭按钮原先硬编码 `Close`，中文界面下读屏会读英文；现在统一用新增的 `close` 键，可见的 `✕` 不变。
+- 自检新增两组断言：索引模型必须绑定为 `indexModel` 且 `warmAllSections` 不得接收组件的 `model`；`settings.section.icon` 的 id 必须与 `settings.section` 一致。回归测试新增四条用例，覆盖重建入口、可读报错、日志接口的响应头与内部错误、以及文件夹启动冷却。
+- 安全加固。日志接口的响应补上 `cache-control: no-store`、`x-content-type-options: nosniff` 和 `charset=utf-8`，日志尾部不会再被缓存；内部错误不再把宿主异常文本回给页面，原因固定为 `internal`，详情写进日志，`open` 失败信息截断到 200 字符；「打开日志文件夹」加了 3 秒冷却，连点或脚本循环调用不会再拉起一串系统进程。
+- 文案与文档。插件内中英文案、README 和贡献指南顺过一遍：去掉装饰性加粗、破折号和夸大说法，README 里逐条功能的 emoji 也拿掉了；README 新增「安全边界」一节，写明日志不防篡改、API Key 同源可读；贡献指南里的测试数量同步改成 77 例。
+
 ## v1.14.1
 
 ### 适配 Harness 0.2.2-rc.3
