@@ -19,6 +19,7 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { satisfiesRange } from './version-range.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -137,9 +138,13 @@ const main = () => {
   const cache = new Map()
   try {
     const connectionManifest = JSON.parse(archive.read('dsh/node_modules/@deepseek-ai/dsh-client-connection/package.json'))
+    // The running CLI package: the version DSH itself gates engines.dsh on.
+    const runtimeVersion = archive.has('dsh/package.json')
+      ? JSON.parse(archive.read('dsh/package.json')).version
+      : connectionManifest.version
     const source = readFileSync(join(ROOT, 'lib/client.js'), 'utf8')
     console.log(`Harness: ${archivePath}`)
-    console.log(`Version: ${connectionManifest.version}\n`)
+    console.log(`Version: ${runtimeVersion}\n`)
 
     check('client connection service is provided', () => {
       mustMatch(
@@ -211,21 +216,76 @@ const main = () => {
       return `${used.size} tokens`
     })
 
+    /** Every shipped client bundle, concatenated: seat declarations live in the registering package. */
+    const clientBundles = () => [...archive.files.keys()]
+      .filter((path) => /^dsh\/node_modules\/@deepseek-ai\/dsh-client-ui-[^/]+\/lib\/client(\.browser)?\.js$/.test(path))
+      .map((path) => archive.read(path))
+      .join('\n')
+
     check('the settings seats this plugin indexes still exist', () => {
-      const seats = ['settings.header', 'settings.section', 'settings.plugins.tab', 'settings.general.item']
-      const bundles = [...archive.files.keys()]
-        .filter((path) => /^dsh\/node_modules\/@deepseek-ai\/dsh-client-ui-[^/]+\/lib\/client(\.browser)?\.js$/.test(path))
-      const text = bundles.map((path) => archive.read(path)).join('\n')
+      const seats = ['settings.header', 'settings.section', 'settings.section.icon', 'settings.general.item']
+      const text = clientBundles()
       const missing = seats.filter((seat) => !text.includes(`"${seat}"`))
       if (missing.length > 0) throw new Error(`undeclared: ${missing.join(', ')}`)
       return `${seats.length} seats`
     })
 
-    check('the Plugins inventory still renders the 会话/全局 groups this plugin mines', () => {
-      const inventory = clientSourceOf(archive, 'dsh-client-ui-settings-plugin-inventory', cache)
-      mustInclude(inventory, '"groupTitle"', 'the group title class hook is gone')
-      mustInclude(inventory, '"data-plugin-scope"', 'the group scope attribute is gone')
-      return 'groupTitle + data-plugin-scope'
+    check('a Plugin-page inventory generation this plugin indexes is declared', () => {
+      // DSH 0.3 moved the Plugins page out of Settings into a standalone main
+      // panel: `settings.plugins.tab` is gone and the page declares
+      // `plugins.tab` (contributed tabs) and `plugins.item` (official cards).
+      const text = clientBundles()
+      const has = (seat) => text.includes(`"${seat}"`)
+      if (has('plugins.tab')) {
+        const manager = clientSourceOf(archive, 'dsh-client-ui-plugin-manager', cache)
+        for (const slot of ['plugins.tab', 'plugins.item']) {
+          mustInclude(manager, `"${slot}":{kind:`, `${slot} is not a child of the Plugins page`)
+        }
+        mustInclude(manager, 'data-plugin-header-part', 'the Plugins page tab-strip marker is gone')
+        mustInclude(manager, 'aria-label', 'the Plugins page tab list lost its label')
+        mustInclude(clientSourceOf(archive, 'dsh-client-ui-primitives', cache), 'role:`tab`', 'the tab buttons are no longer role=tab')
+        return 'plugins.tab + plugins.item (standalone panel)'
+      }
+      if (has('settings.plugins.tab')) return 'settings.plugins.tab (0.2 settings section)'
+      throw new Error('neither plugins.tab nor settings.plugins.tab is declared — no plugin-page seat is indexable')
+    })
+
+    check('a panel result can prepare a destination and then dismiss the settings modal', () => {
+      const general = clientSourceOf(archive, 'dsh-client-ui-settings-general', cache)
+      mustInclude(general, 'data-shortcut-modal', 'the settings modal marker changed')
+      mustInclude(general, '"navCell"', 'the settings nav row class hook is gone')
+      mustInclude(general, '"header":', 'the modal header class hook is gone')
+      mustInclude(general, '"close":', 'the modal close class hook is gone')
+      const manager = clientSourceOf(archive, 'dsh-client-ui-plugin-manager', cache)
+      mustInclude(manager, 'pluginNavigation', 'the cross-plugin pluginNavigation face is gone')
+      mustInclude(manager, 'openList', 'pluginNavigation.openList is gone')
+      const sidebar = clientSourceOf(archive, 'dsh-client-ui-sidebar', cache)
+      mustInclude(sidebar, '"aria-label":label', 'sidebar panel buttons no longer carry their label')
+      return 'modal + navCell + header/close + pluginNavigation + sidebar aria-label'
+    })
+
+    check('the declared engines.dsh admits this Harness', () => {
+      const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+      const range = manifest.engines?.dsh
+      if (typeof range !== 'string' || range.trim() === '') throw new Error('engines.dsh is not declared')
+      if (range.length > 256) throw new Error('engines.dsh exceeds the 256-character bound dsh-market reads')
+      if (!satisfiesRange(runtimeVersion, range)) throw new Error(`engines.dsh rejects DSH ${runtimeVersion}`)
+      return `${range} admits ${runtimeVersion}`
+    })
+
+    check('the Host still shows an exported bundle icon and locale metadata', () => {
+      const appBoot = archive.read('dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js')
+      mustInclude(appBoot, 'MAX_ICON_BYTES', 'the icon size cap moved')
+      mustInclude(appBoot, 'ICON_MEDIA_TYPES', 'the accepted icon formats moved')
+      mustInclude(appBoot, '/icon`', 'the exported ./icon lookup changed')
+      mustInclude(appBoot, '/locale/en.json`', 'the exported locale lookup changed')
+      mustInclude(appBoot, 'meta.title', 'the meta.title lookup changed')
+      mustInclude(appBoot, 'meta.description', 'the meta.description lookup changed')
+      const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+      const icon = manifest.exports?.['./icon']
+      if (typeof icon !== 'string') throw new Error('this package exports no ./icon, so the row shows default artwork')
+      if (typeof manifest.exports?.['./locale/*.json'] !== 'string') throw new Error('this package exports no ./locale/*.json')
+      return `./icon -> ${icon}, ./locale/*.json`
     })
 
     check('the DeepSeek adapter constants the import fallback mirrors', () => {

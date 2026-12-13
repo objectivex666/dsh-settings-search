@@ -1,0 +1,20 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- dsh-settings-search: one magnifier over two setting sliders.
+       Plugin Manager draws the surrounding tile, so the artwork stays transparent. -->
+  <defs>
+    <linearGradient id="settings-search-mark" x1="9" y1="8" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7AB8F2" />
+      <stop offset="1" stop-color="#4A65E8" />
+    </linearGradient>
+  </defs>
+  <circle cx="16" cy="15.6" r="8" stroke="url(#settings-search-mark)" stroke-width="2.8" />
+  <path d="M22 21.8L28.8 28.6" stroke="url(#settings-search-mark)" stroke-width="3.4" stroke-linecap="round" />
+  <g stroke="url(#settings-search-mark)" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.45">
+    <path d="M10.9 12.9H21.1" />
+    <path d="M10.9 18.3H21.1" />
+  </g>
+  <g fill="url(#settings-search-mark)">
+    <circle cx="14" cy="12.9" r="1.65" />
+    <circle cx="18.4" cy="18.3" r="1.65" />
+  </g>
+</svg>

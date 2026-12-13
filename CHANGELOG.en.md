@@ -2,6 +2,36 @@
 
 The changelog is bilingual; see [CHANGELOG.md](./CHANGELOG.md) for the Chinese version.
 
+## v1.14.3
+
+### Features and adaptation for Harness 0.3.0-rc.1
+- A Plugins-page icon. The new hand-drawn `icon.svg` (36×36, a magnifier over two setting sliders) is exported as `./icon`, so the plugin row, its card, and the detail header show it instead of the default artwork. The host reads it through `readPluginMeta` (SVG, 1 KB, far under the 256 KiB cap).
+- A title and description on the Plugins page. New `locale/en.json` and `locale/zh.json` are exported through `./locale/*.json`, so the page no longer falls back to the package name and the English `description`: a Chinese UI shows 「设置搜索」 with the Chinese introduction, and an English UI shows "Settings search". The copy is one sentence (42 characters in Chinese): what it searches, and how it jumps. The host reads both the text and the icon through `readPluginMeta` without enabling the plugin.
+- The Plugins page left Settings and became a standalone panel. 0.3 declares neither `settings.plugins.tab` nor the old inventory section; its page contributes `plugins.tab` (tabs such as Discover and Connectors) and `plugins.item` (official plugin cards) on a main panel. The index and the jump follow: those results carry the panel's sidebar label, and picking one closes the settings modal, selects the Plugins panel, then opens the tab or flashes the card. The 0.2 in-settings tab seat stays indexed, so older hosts keep working.
+- The host requirement is declared the way dsh-market reads it. `package.json` gained `engines.dsh`: `>=0.2.1-rc.2 <0.3.0-0 || ^0.3.0-rc.1`. DSH gates loading on that field and dsh-market shows it as the compatibility range (both admit prereleases), so the market card now reads "0.2.1-rc.2 or the 0.3 line from 0.3.0-rc.1" instead of an undeclared host requirement. 0.1 and 0.2.0 fall outside the declaration and refuse to load the plugin; the 0.1-era interface fallbacks are deleted.
+- The compatibility audit moved to 0.3.0-rc.1. `npm run compat` now checks the settings seats (`settings.header`, `settings.section`, `settings.section.icon`, `settings.general.item`), the Plugin-page seat generation (0.2's in-settings tabs or 0.3's standalone panel), the DOM hooks a panel jump depends on (`data-shortcut-modal`, `navCell`, the sidebar `aria-label`), and that `engines.dsh` admits the running host. It currently passes **15/15**.
+
+### Fixes
+- Plugin-page entries were unsearchable on 0.3. After the rename the old index held only settings pages and general rows; the panel's tabs and official plugin cards are indexed again, with a 「插件 › …」 breadcrumb.
+- The panel jump now prepares its destination first. It selects the Plugins panel and opens the tab or flashes the card while the settings modal still covers the page (programmatic clicks reach it), and dismisses Settings only after the destination is ready; a failed jump leaves Settings open so the search panel can show the manual path. It prefers the host's `pluginNavigation.openList()`, which returns an already-open plugin detail page to the list so the tab strip and cards render; `layout` and the sidebar entry are the fallback. The close control is taken from the modal header, so a section's own same-suffix button is never clicked.
+- Panel results carry a "Panel" tag beside their path, so it is clear before picking one that Settings will close.
+- The persisted index schema is now **v4**: older caches carry no panel entries, so an upgrade rebuilds automatically and drops the v1–v3 keys.
+- Host-requirement evaluation is covered by tests. New `scripts/version-range.mjs` and `scripts/range.test.mjs` cover `||`, `^`, `~`, prerelease precedence, and malformed ranges; the new cases cover panel-seat indexing, the cross-panel jump, a failed jump keeping Settings open, and the `pluginNavigation`-first path.
+
+### Security
+- Tighter log permissions. On POSIX the log folder is created 0700 and files 0600, and an older install (or a loose umask) is tightened with a one-time `chmod` on first write; the log holds search text and paths, so other local accounts must not be able to read it.
+- A narrower log route. It accepts `GET` / `POST` only (405 otherwise), rejects `sec-fetch-site: cross-site` (403), and requires an `application/json` body for `POST` (415) — a cross-site form can send `text/plain` but cannot send JSON without a preflight. Responses name the log file and no longer include the absolute folder.
+- The "open log folder" cooldown now covers failures. A launcher that cannot open a window used to be respawned on every request; both outcomes now count against the 3 second window and the previous result is returned inside it.
+- No command injection through the Windows launcher. A folder path carrying cmd metacharacters (`&`, `|`, `%`, `!`, …) now goes through `explorer.exe` with one argument instead of `cmd /c start`, which parses its command line a second time; ordinary paths keep the original foreground launcher.
+- Client network and input hardening. The npm registry and GitHub release JSON reads are capped at 1 MiB (the stream is cancelled past it), and the search box is limited to 200 characters so a long paste cannot drive the whole-index filter loop.
+- New regression tests cover the host permissions, rejected requests (cross-site / non-JSON / unsupported method), the failure cooldown, and the client response ceiling.
+
+### Cleanup
+- Removed the 0.1-era dead code: the `settings.plugin.item` / `web-ui.plugin.item` card seats and their in-page option branch, the `connection.api` model-interface fallback, the old `pluginManager` client-service listener, two rebuild events nobody listened to, and the now-unused `connection` entry in `exports.inject`. None of those paths sits inside the declared `engines.dsh` range.
+- Merged duplicated implementations: `readAiJson` and `readJsonLimited` now share one byte-capped streaming JSON parser, with the AI side keeping only its own error kind.
+- Removed a dead style and made the file navigable: dropped the unreferenced `.sss-wl-skip` rules and added section banners to the 3900-line factory (log transport, AI configuration, styles, index, navigation, UI, entry point), so edits no longer start with a scroll hunt.
+- Tests: dropped the one case that covered the deleted interface; `npm test` now runs **93 cases** (92 pass + 1 POSIX permission case skipped on Windows).
+
 ## v1.14.2
 
 ### Features

@@ -10,10 +10,14 @@ Thanks for improving `@objectivex666/dsh-settings-search`. This file covers the 
 | --- | --- |
 | `lib/index.js` | Host half: the log files (one per day, dated filenames, 100 MB caps per file and per folder) and the `GET`/`POST /api/settings-search-log` route |
 | `lib/client.js` | Browser half: the settings-panel search UI, settings index, AI hints, model-config import, and log recording/viewing; shipped as `window.__ModuleLoader__.load({ id, factory })` |
+| `icon.svg` | Plugins-page icon: exported as `./icon` and shown on the plugin row, its card, and the detail header (self-contained SVG, ≤256 KiB, 36×36) |
+| `locale/en.json` / `locale/zh.json` | Plugins-page title and description: `meta.title` / `meta.description`, exported through `./locale/*.json`; the directory may only hold language-named .json files, or the host reports a metadata error |
 | `cordis.patch.yml` | Composition patch: inserts the plugin as one profile row |
 | `scripts/check.mjs` | Structural self-checks (host exports, manifest wiring, client handoff shape, version, theme-token allowlist) |
 | `scripts/ai.test.mjs` | Browser-half regression tests (a sandboxed `window` / `fetch`) |
 | `scripts/log.test.mjs` | Host-half log file and route regression tests (real temp directories) |
+| `scripts/version-range.mjs` | SemVer evaluation of the declared `engines.dsh` requirement, shared by the checks and the audit |
+| `scripts/range.test.mjs` | Regression tests for that evaluation |
 | `scripts/release.mjs` | Release helper: version validation, bilingual Release body, git tag |
 | `README.md` / `README.en.md`, `CHANGELOG.md` / `CHANGELOG.en.md` | Documentation is maintained in paired Chinese/English files |
 
@@ -27,21 +31,22 @@ Thanks for improving `@objectivex666/dsh-settings-search`. This file covers the 
 ## Running the tests
 
 ```bash
-npm test                                  # structural checks + every regression test (77 cases today)
+npm test                                  # structural checks + every regression test (93 cases today)
 node scripts/check.mjs                    # structural checks only
 node --test scripts/ai.test.mjs           # browser half only
 node --test scripts/log.test.mjs          # host half only
+node --test scripts/range.test.mjs        # host-requirement ranges only
 npm run compat                            # audit the non-public surfaces of the Harness installed here
 ```
 
 A pull request must leave `npm test` green. Fixing a bug means adding a case that reproduces it; adding a feature means covering both the success and the failure path.
 
-`npm run compat` checks the surfaces this plugin relies on that belong to no npm API (service names, Remote descriptors, slot seats, theme tokens, Fetch routes, DeepSeek constants, the client hand-off format). It needs a local Harness install, so it does not run in CI. Run it first after a Harness upgrade; the failing lines are what needs adapting.
+`npm run compat` checks the surfaces this plugin relies on that belong to no npm API (service names, Remote descriptors, slot seats — including which Plugin-page seat generation the host declares — theme tokens, Fetch routes, DeepSeek constants, the client hand-off format) and confirms the declared `engines.dsh` admits the running host. It needs a local Harness install, so it does not run in CI. Run it first after a Harness upgrade; the failing lines are what needs adapting.
 
 ## Code conventions
 
 - Plain ESM, two-space indent, single quotes, no semicolons (match the existing code); document exported and meaningful internal helpers with JSDoc.
-- Support DSH 0.2 stable and earlier builds at once: prefer the `remote.*` namespaces on the client and fall back to the older surface (for example `connection.api`) when they are missing. Never assume one API generation exists.
+- Support several DSH generations at once: `engines.dsh` states which host lines the release actually serves, and the code prefers the newest surface available (`remote.*`, the 0.3 Plugins panel seats) and falls back to the 0.2 in-settings tabs (`settings.plugins.tab`). The 0.1-era `connection.api`, the old `pluginManager` service, and the old card seats are deleted — do not bring them back; they sit outside the declared `engines.dsh` range. Widening or narrowing `engines.dsh` needs the matching audit evidence (`npm run compat` against that host line) and a README/CHANGELOG update.
 - The client bundle must stay `window.__ModuleLoader__.load({ id: packageName, factory })`, exporting `apply` / `inject`, with no side effects outside the factory.
 - `PKG_VERSION` in `lib/client.js` must equal `package.json`'s `version` exactly (`scripts/check.mjs` enforces it).
 - Styles may only use `--dsw-*` tokens that genuinely exist in DSH's theme registry; `scripts/check.mjs` keeps a verified allowlist, so check the stable theme first when adding one.

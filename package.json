@@ -1,6 +1,6 @@
 {
   "name": "@objectivex666/dsh-settings-search",
-  "version": "1.14.2",
+  "version": "1.14.3",
   "description": "DSH settings panel search plugin – instantly filter setting sections and general items with navigation guidance. Installable via `dsh plugin add`.",
   "keywords": [
     "dsh",
@@ -26,11 +26,15 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
+    "icon.svg",
+    "locale",
     "cordis.patch.yml",
     "scripts",
     "README.md",
@@ -53,10 +57,11 @@
     }
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=18",
+    "dsh": ">=0.2.1-rc.2 <0.3.0-0 || ^0.3.0-rc.1"
   },
   "scripts": {
-    "test": "node scripts/check.mjs && node --test scripts/ai.test.mjs scripts/log.test.mjs",
+    "test": "node scripts/check.mjs && node --test scripts/ai.test.mjs scripts/log.test.mjs scripts/range.test.mjs",
     "compat": "node scripts/compat.mjs"
   },
   "publishConfig": {

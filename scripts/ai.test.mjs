@@ -13,10 +13,12 @@ const instrumented = source.replace(hook, `
       requestUserAi, requestAiKeywords, testAiService, LOGS,
       modelsUrl, fetchAiModels,
       readIndexCache, serializeHarvest,
+      readJsonLimited,
       readDshModelConfig, otherPluginFingerprint, DEEP_SLOTS,
       pinyinKeys, tokenMatch, intentKeywords, directMatch,
       localRelatedKeyword, aiRelatedKeyword, warmAllSections,
       log, flushLogs, discardPendingLogs, sessionLogText, logTarget, readLogCount,
+      createNavigator,
     })
 ${hook}`)
 const storage = () => {
@@ -109,6 +111,11 @@ const el = (tag, options = {}, children = []) => {
     text: options.text ?? '',
     children: [],
     parentElement: null,
+    clicked: 0,
+    click() { node.clicked += 1 },
+    classList: { add() {}, remove() {} },
+    scrollIntoView() {},
+    get offsetWidth() { return 0 },
     get className() { return node.class },
     get textContent() { return [node.text, ...node.children.map((child) => child.textContent)].filter(Boolean).join(' ') },
     get childElementCount() { return node.children.length },
@@ -230,8 +237,8 @@ test('persistent settings index reuses matching fingerprints and drops invalid r
     },
   }
   assert.equal(Object.keys(api.serializeHarvest(new Map())).length, 0)
-  sandbox.localStorage.setItem('dsh-settings-search:index:v3', JSON.stringify({
-    version: 3,
+  sandbox.localStorage.setItem('dsh-settings-search:index:v4', JSON.stringify({
+    version: 4,
     fingerprint: 'manager:test',
     updatedAt: 1,
     harvest: records,
@@ -271,10 +278,11 @@ test('persistent settings index reuses matching fingerprints and drops invalid r
 
 test('readIndexCache rejects malformed and legacy persisted index payloads', () => {
   const { api, sandbox } = load()
+  const legacyV3 = JSON.stringify({ version: 3, fingerprint: 'manager:v3', updatedAt: 1, harvest: {} })
   const legacyV2 = JSON.stringify({ version: 2, fingerprint: 'manager:v2', updatedAt: 1, harvest: {} })
   const legacyV1 = JSON.stringify({ version: 1, fingerprint: 'manager:old', updatedAt: 1, harvest: {} })
-  for (const value of ['{', '{"version":3}', 'null', legacyV2, legacyV1]) {
-    sandbox.localStorage.setItem('dsh-settings-search:index:v3', value)
+  for (const value of ['{', '{"version":4}', 'null', legacyV3, legacyV2, legacyV1]) {
+    sandbox.localStorage.setItem('dsh-settings-search:index:v4', value)
     assert.equal(api.readIndexCache(), null)
   }
 })
@@ -285,6 +293,7 @@ test('writing the index uses the current schema and drops the legacy cache key',
   sandbox.localStorage.setItem('dsh-settings-search:index:v1', JSON.stringify({ version: 1, fingerprint: 'manager:old', updatedAt: 1, harvest: records }))
   sandbox.localStorage.setItem('dsh-settings-search:index:v2', JSON.stringify({ version: 2, fingerprint: 'manager:test', updatedAt: 1, harvest: records }))
   sandbox.localStorage.setItem('dsh-settings-search:index:v3', JSON.stringify({ version: 3, fingerprint: 'manager:test', updatedAt: 1, harvest: records }))
+  sandbox.localStorage.setItem('dsh-settings-search:index:v4', JSON.stringify({ version: 4, fingerprint: 'manager:test', updatedAt: 1, harvest: records }))
   api.apply({
     effect: (fn) => fn(),
     get: () => null,
@@ -301,8 +310,9 @@ test('writing the index uses the current schema and drops the legacy cache key',
   assert.equal(model.persistIndex('manager:next'), true)
   assert.equal(sandbox.localStorage.getItem('dsh-settings-search:index:v1'), null)
   assert.equal(sandbox.localStorage.getItem('dsh-settings-search:index:v2'), null)
-  const raw = JSON.parse(sandbox.localStorage.getItem('dsh-settings-search:index:v3'))
-  assert.equal(raw.version, 3)
+  assert.equal(sandbox.localStorage.getItem('dsh-settings-search:index:v3'), null)
+  const raw = JSON.parse(sandbox.localStorage.getItem('dsh-settings-search:index:v4'))
+  assert.equal(raw.version, 4)
   assert.equal(raw.fingerprint, 'manager:next')
 })
 
@@ -742,7 +752,7 @@ test('cache respects settings labels and is invalidated when provider configurat
   assert.equal(calls[3].headers.authorization, `Bearer ${openai.apiKey}`)
 })
 
-// --- DSH default-model import: 0.2 Remote namespaces, the legacy unary client, and failures ---
+// --- DSH default-model import: 0.2 Remote namespaces and failures ---
 
 const dshNamespaces = (provider, model, providerProfiles) => ([
   { ns: 'agent-default-model', value: { provider, model, reasoningEffort: 'high' } },
@@ -780,46 +790,6 @@ test('DSH 0.2 remote namespaces supply the default model config without touching
     model: 'gpt-x',
   })
   assert.deepEqual(requested, ['remote.settings', 'remote.llm'])
-})
-
-test('the legacy connection.api unary client still supplies the default model config', async () => {
-  const { api } = load()
-  const ctx = {
-    get: (name) => name === 'connection'
-      ? {
-          api: {
-            settings: {
-              describe: async (payload) => {
-                assert.deepEqual(plain(payload), {})
-                return {
-                  result: {
-                    ok: true,
-                    value: {
-                      namespaces: dshNamespaces('anthropic', 'claude-x', {
-                        anthropic: { baseURL: 'https://anthropic.test', models: [{ id: 'claude-x', api: 'anthropic-messages' }] },
-                      }),
-                    },
-                  },
-                }
-              },
-            },
-            llm: {
-              providers: async () => ({
-                result: {
-                  ok: true,
-                  value: { providers: [{ provider: 'anthropic', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'anthropic'] }] },
-                },
-              }),
-            },
-          },
-        }
-      : undefined,
-  }
-  assert.deepEqual(plain(await api.readDshModelConfig(ctx, (key) => key)), {
-    provider: 'anthropic',
-    baseUrl: 'https://anthropic.test',
-    model: 'claude-x',
-  })
 })
 
 test('a missing llm namespace falls back to the provider profile inside the settings namespace', async () => {
@@ -940,19 +910,23 @@ test('the plugin-inventory fingerprint drops this plugin and follows 0.2 bundle/
   )
 })
 
-test('legacy plugin-card seats stay indexed for pre-0.2 builds only', () => {
+test('each deep seat keeps its routing: a settings parent or a standalone panel', () => {
   const { api } = load()
-  const seats = Object.fromEntries(api.DEEP_SLOTS.map((config) => [config.slot, config.parent]))
-  assert.equal(seats['settings.plugins.tab'], 'plugins', 'the Settings to Plugins tab seat is inside the panel and indexed')
-  assert.equal(seats['settings.general.item'], 'general')
-  assert.equal(seats['settings.plugin.item'], 'plugins', 'legacy seat stays indexed')
-  assert.equal(seats['web-ui.plugin.item'], 'web-ui-plugins', 'legacy seat stays indexed')
-  // 0.2 moves the plugin cards to its standalone Plugins panel, which the
-  // settings-panel navigation cannot reach: indexing it would dead-end.
-  assert.equal(seats['plugins.item'], undefined, 'the standalone panel seat must not be indexed')
+  const seats = Object.fromEntries(api.DEEP_SLOTS.map((config) => [config.slot, config]))
+  assert.equal(seats['settings.plugins.tab'].parent, 'plugins')
+  assert.equal(seats['settings.general.item'].parent, 'general')
+  // 0.3 moved the Plugins page out of Settings: these seats are indexed, and
+  // reached by switching to the panel instead of the settings navigation.
+  assert.equal(seats['plugins.tab'].panel, 'plugins')
+  assert.equal(seats['plugins.tab'].tab, true, 'a contributed tab is opened, not flashed')
+  assert.equal(seats['plugins.item'].panel, 'plugins')
+  assert.equal(seats['plugins.item'].tab, undefined, 'a plugin card is flashed')
+  assert.deepEqual(Object.keys(seats).sort(),
+    ['plugins.item', 'plugins.tab', 'settings.general.item', 'settings.plugins.tab'],
+    'the pre-0.2 card seats are gone: engines.dsh does not admit those builds')
 })
 
-test('the seat fingerprint stays meaningful on DSH 0.2, where the legacy card seats are empty', () => {  const { api } = load()
+test('the seat fingerprint stays meaningful when no plugin inventory is exposed', () => {  const { api } = load()
   const pages = [{ options: { id: 'general', order: 0, label: 'General' } }]
   const ctx = {
     effect: (fn) => fn(),
@@ -1043,4 +1017,206 @@ test('the badge count follows the host file, not just this session', async () =>
   const { api: offline } = load(async () => { throw new TypeError('Failed to fetch') })
   assert.equal(await offline.readLogCount(), null)
   assert.equal(offline.logTarget().count, null)
+})
+
+// --- DSH 0.3: the Plugins page is a standalone main panel -------------------
+// 0.3 removed the Settings → Plugins inventory section (`settings.plugins.tab`)
+// and moved the page to a main panel whose seats are `plugins.tab` (contributed
+// tabs) and `plugins.item` (official plugin cards). Results from those seats
+// carry the panel's sidebar label and are reached by leaving the modal.
+
+/** A registration whose label is a thunk, like every DSH 0.3 slot registrant. */
+const panelEntry = (id, label, order = 0) => ({ options: { id, order, label: () => label } })
+
+/** A ctx carrying the 0.3 Plugins panel seats and nothing else plugin-specific. */
+const panelPageCtx = () => ({
+  effect: (fn) => fn(),
+  get: () => null,
+  inject: () => {},
+  locale: { register: () => {}, bind: () => () => '', subscribe: () => () => {} },
+  slots: {
+    register: (name, id, options) => ({ name, id, options }),
+    inject: (_slot, registrar) => registrar(),
+    entries: (slot) => {
+      if (slot === 'sidebar.panellist') return [panelEntry('plugins', '插件')]
+      if (slot === 'plugins.tab') return [panelEntry('dsh-market', '插件市场', -1), panelEntry('discover', '发现')]
+      if (slot === 'plugins.item') return [panelEntry('cua', '电脑操作')]
+      if (slot === 'settings.section') return [{ options: { id: 'general', order: 0, label: '通用设置' } }]
+      return []
+    },
+    subscribe: () => () => {},
+  },
+})
+
+test('DSH 0.3 Plugins-panel seats index under the panel label', () => {
+  const { api } = load()
+  api.apply(panelPageCtx())
+  const deep = api.__indexTestModel.readDeep()
+  const market = deep.find((item) => item.slot === 'plugins.tab' && item.label === '插件市场')
+  assert.ok(market, `missing 插件市场 in ${JSON.stringify(deep.map((item) => item.label))}`)
+  assert.equal(market.kind, 'option')
+  assert.equal(market.parentLabel, '插件')
+  assert.equal(market.panelId, 'plugins')
+  assert.equal(market.tab, true)
+  assert.ok(deep.some((item) => item.slot === 'plugins.tab' && item.label === '发现'))
+  const [card] = deep.filter((item) => item.slot === 'plugins.item')
+  assert.equal(card.label, '电脑操作')
+  assert.equal(card.panelId, 'plugins')
+  assert.equal(card.tab, false)
+  for (const item of deep.filter((entry) => entry.slot === 'settings.general.item')) {
+    assert.equal(item.panelId, undefined)
+  }
+})
+
+test('an unregistered Plugins panel contributes no results with an empty breadcrumb', () => {
+  const { api } = load()
+  const ctx = panelPageCtx()
+  const entries = ctx.slots.entries
+  ctx.slots.entries = (slot) => (slot === 'sidebar.panellist' ? [] : entries(slot))
+  api.apply(ctx)
+  const deep = api.__indexTestModel.readDeep()
+  assert.equal(deep.filter((item) => item.slot === 'plugins.tab').length, 0)
+  assert.equal(deep.filter((item) => item.slot === 'plugins.item').length, 0)
+})
+
+/** A settings modal, a sidebar entry, and the Plugins page tab strip. */
+const panelDom = ({ sidebar = true } = {}) => {
+  const installedTab = el('button', { attr: { role: 'tab', 'aria-selected': 'true' }, text: '已安装' })
+  const tabButton = el('button', { attr: { role: 'tab', 'aria-selected': 'false' }, text: '插件市场' })
+  const page = el('div', { attr: { 'data-plugin-header-part': 'tabs' } }, [installedTab, tabButton])
+  const closeButton = el('button', { class: 'XyZ_close' }, [])
+  const dialog = el('div', { attr: { 'data-shortcut-modal': 'settings' } }, [
+    el('div', { class: 'XyZ_header' }, [closeButton]),
+  ])
+  closeButton.click = () => {
+    closeButton.clicked += 1
+    delete dialog.attr['data-shortcut-modal']
+  }
+  const panelButton = el('button', { attr: { 'aria-label': '插件' } }, [])
+  const root = el('div', {}, [dialog, page, ...(sidebar ? [panelButton] : [])])
+  return { root, installedTab, tabButton, panelButton, closeButton }
+}
+
+test('a Plugins-panel result closes Settings, selects the panel, and opens its tab', async () => {
+  const dom = panelDom()
+  const { api, sandbox } = load()
+  sandbox.document = fakeDocument(dom.root)
+  const navigator = api.createNavigator({ get: () => null })
+  const jumped = await navigator.jumpToOption({
+    panelId: 'plugins', tab: true, label: '插件市场', parentLabel: '插件', slot: 'plugins.tab',
+  })
+  assert.equal(jumped, true)
+  assert.equal(dom.closeButton.clicked, 1, 'the modal must be dismissed exactly once')
+  assert.equal(dom.panelButton.clicked, 1, 'the sidebar entry selects the panel')
+  assert.equal(dom.installedTab.clicked, 1, 'the list view returns to the Installed tab')
+  assert.equal(dom.tabButton.clicked, 1, 'the contributed tab is opened')
+})
+
+test('a failed panel jump leaves Settings open so the search panel can report', async () => {
+  const dom = panelDom()
+  const { api, sandbox } = load()
+  sandbox.document = fakeDocument(dom.root)
+  const navigator = api.createNavigator({ get: () => null })
+  const jumped = await navigator.jumpToOption({
+    panelId: 'plugins', tab: true, label: '连接器', parentLabel: '插件', slot: 'plugins.tab',
+  })
+  assert.equal(jumped, false)
+  assert.equal(dom.closeButton.clicked, 0, 'Settings must survive a destination that was never prepared')
+})
+
+test('the host pluginNavigation service prepares the Plugins list view first', async () => {
+  const dom = panelDom({ sidebar: false })
+  const { api, sandbox } = load()
+  sandbox.document = fakeDocument(dom.root)
+  const opened = []
+  const navigator = api.createNavigator({
+    get: (key) => (key === 'pluginNavigation' ? { openList: () => opened.push('list') } : null),
+  })
+  const jumped = await navigator.jumpToOption({
+    panelId: 'plugins', tab: true, label: '插件市场', parentLabel: '插件', slot: 'plugins.tab',
+  })
+  assert.equal(jumped, true)
+  assert.deepEqual(opened, ['list'])
+  assert.equal(dom.panelButton.clicked, 0, 'openList owns the panel selection')
+  assert.equal(dom.tabButton.clicked, 1)
+  assert.equal(dom.closeButton.clicked, 1)
+})
+
+test('the layout client service selects the panel when the host offers it', async () => {
+  const dom = panelDom({ sidebar: false })
+  const { api, sandbox } = load()
+  sandbox.document = fakeDocument(dom.root)
+  const selected = []
+  const navigator = api.createNavigator({
+    get: (key) => (key === 'layout' ? { selectPanel: (id) => selected.push(id) } : null),
+  })
+  const jumped = await navigator.jumpToOption({
+    panelId: 'plugins', tab: true, label: '插件市场', parentLabel: '插件', slot: 'plugins.tab',
+  })
+  assert.equal(jumped, true)
+  assert.deepEqual(selected, ['plugins'])
+  assert.equal(dom.installedTab.clicked, 1)
+  assert.equal(dom.tabButton.clicked, 1)
+})
+
+test('a Plugins-panel card is flashed after returning to the Installed tab', async () => {
+  const card = el('div', { text: '电脑操作' })
+  const installedTab = el('button', { attr: { role: 'tab', 'aria-selected': 'false' }, text: '已安装' })
+  const discoverTab = el('button', { attr: { role: 'tab', 'aria-selected': 'true' }, text: '发现' })
+  const tabs = el('div', { attr: { 'data-plugin-header-part': 'tabs' } }, [installedTab, discoverTab])
+  const page = el('div', {}, [tabs, el('div', { attr: { 'data-slot': 'plugins.item' } }, [card])])
+  const root = el('div', {}, [page])
+  const { api, sandbox } = load()
+  sandbox.document = fakeDocument(root)
+  const navigator = api.createNavigator({ get: () => ({ selectPanel() {} }) })
+  const jumped = await navigator.jumpToOption({
+    panelId: 'plugins', tab: false, label: '电脑操作', parentLabel: '插件', slot: 'plugins.item', rowIndex: 0,
+  })
+  assert.equal(jumped, true)
+  // The official card lives on the page's own Installed tab, so the jump
+  // returns to it instead of flashing nothing while another tab is shown.
+  assert.equal(installedTab.clicked, 1)
+  assert.equal(discoverTab.clicked, 0)
+})
+
+test('an unreachable panel reports a failed jump instead of a false one', async () => {
+  const { api, sandbox } = load()
+  sandbox.document = fakeDocument(el('div', {}, []))
+  const navigator = api.createNavigator({ get: () => null })
+  const jumped = await navigator.jumpToOption({
+    panelId: 'plugins', tab: true, label: '插件市场', parentLabel: '插件', slot: 'plugins.tab',
+  })
+  assert.equal(jumped, false)
+})
+
+test('registry and release JSON responses are parsed under a byte ceiling', async () => {
+  const { api } = load()
+  assert.deepEqual(plain(await api.readJsonLimited(json({ version: '1.2.3' }))), { version: '1.2.3' })
+
+  // A declared length beyond the ceiling is rejected before reading the body.
+  const declared = { ok: true, headers: { get: () => String(2 * 1024 * 1024) }, body: null, text: async () => '{}' }
+  await assert.rejects(() => api.readJsonLimited(declared), /too large/)
+
+  // A body that streams past the ceiling is cancelled, not buffered.
+  let cancelled = false
+  const streamed = {
+    ok: true,
+    headers: { get: () => null },
+    body: {
+      getReader: () => {
+        let sent = false
+        return {
+          read: async () => {
+            if (sent) return { done: true, value: undefined }
+            sent = true
+            return { done: false, value: new Uint8Array(1024 * 1024 + 1) }
+          },
+          cancel: async () => { cancelled = true },
+          releaseLock: () => {},
+        }
+      },
+    },
+  }
+  await assert.rejects(() => api.readJsonLimited(streamed), /too large/)
+  assert.equal(cancelled, true, 'an oversized body must be cancelled')
 })

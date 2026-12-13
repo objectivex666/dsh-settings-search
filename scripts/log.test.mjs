@@ -306,8 +306,9 @@ test('the log route serves the tail and accepts append/clear only', async () => 
     const read = await send(route, 'GET')
     assert.equal(read.body.ok, true)
     assert.equal(read.body.text, 'hello\n')
-    assert.equal(read.body.file.endsWith('settings-search-2026-10-06.log'), true)
-    assert.equal(read.body.dir, store.dir)
+    assert.equal(read.body.file, 'settings-search-2026-10-06.log',
+      'the response names the file, not the home path behind it')
+    assert.equal(read.body.dir, undefined, 'the absolute folder stays host-side')
     // The tail can hold a user's search text, so no cache may keep it and no
     // browser may sniff a different type out of it.
     assert.equal(read.headers.get('cache-control'), 'no-store')
@@ -315,11 +316,85 @@ test('the log route serves the tail and accepts append/clear only', async () => 
     assert.match(read.headers.get('content-type'), /application\/json; charset=utf-8/)
 
     assert.equal((await send(route, 'POST', { action: 'nope' })).status, 400)
-    assert.equal((await send(route, 'POST')).status, 400)
+    assert.equal((await send(route, 'POST')).status, 415, 'a bodyless POST has no JSON content type')
     assert.equal((await send(route, 'POST', { action: 'clear' })).body.ok, true)
     assert.equal((await send(route, 'GET')).body.text, '')
   } finally {
     cleanup()
+  }
+})
+
+test('the log route rejects cross-site, non-JSON, and unsupported-method requests', async () => {
+  let actions = 0
+  const store = {
+    dir: 'unused',
+    file: 'unused',
+    ensure() {},
+    append() { actions += 1; return 0 },
+    count() { return 0 },
+    clear() { actions += 1; return true },
+    read() { return { text: '', size: 0, truncated: false } },
+    open: async () => ({ failure: undefined, command: 'cmd.exe' }),
+  }
+  const route = createLogRoute(store)
+  const url = 'http://dsh.internal/api/settings-search-log'
+  // A cross-site form can post text/plain without a CORS preflight; the route
+  // must not treat that as JSON.
+  const plain = new Request(url, {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain' },
+    body: JSON.stringify({ action: 'clear' }),
+  })
+  assert.equal((await route.fetch(plain)).status, 415)
+  const crossSite = new Request(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+    body: JSON.stringify({ action: 'clear' }),
+  })
+  assert.equal((await route.fetch(crossSite)).status, 403)
+  const put = new Request(url, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'clear' }),
+  })
+  assert.equal((await route.fetch(put)).status, 405)
+  assert.equal(actions, 0, 'a rejected request must not run any action')
+})
+
+test('a failed folder launch is not retried inside the cooldown', async () => {
+  let launches = 0
+  const store = {
+    dir: 'unused',
+    file: 'unused',
+    ensure() {},
+    append() { return 0 },
+    count() { return 0 },
+    clear() { return true },
+    read() { return { text: '', size: 0, truncated: false } },
+    open: async () => { launches += 1; return { failure: 'boom', command: 'cmd.exe' } },
+  }
+  const route = createLogRoute(store)
+  const first = await send(route, 'POST', { action: 'open' })
+  const second = await send(route, 'POST', { action: 'open' })
+  assert.equal(first.status, 500)
+  assert.equal(second.status, 500)
+  assert.equal(second.body.detail, 'boom')
+  assert.equal(launches, 1, 'a launcher that cannot start a window must not spawn per request')
+})
+
+test('log files and their folder are private to the account on POSIX', { skip: process.platform === 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'sss-log-'))
+  try {
+    // A nested path proves the store's own mkdir mode, not mkdtemp's.
+    const dir = join(root, 'nested', 'logs')
+    const store = createLogStore({ dir, now: () => day('2026-10-06') })
+    store.append(['hello'])
+    assert.equal(statSync(store.file).mode & 0o077, 0,
+      'the log file must not be group or world readable')
+    assert.equal(statSync(dir).mode & 0o077, 0,
+      'the log folder must not be group or world accessible')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })
 
@@ -352,6 +427,12 @@ test('the folder launcher uses the OS shell open verb, never a hidden file manag
   // Only cmd's own console may hide: starting explorer.exe with CREATE_NO_WINDOW
   // produces a window that never becomes visible.
   assert.equal(win.hideWindow, true)
+  // cmd parses its command line again: a folder carrying a metacharacter must
+  // go through explorer.exe instead of becoming a second command.
+  const injected = folderLaunchCommand('win32', 'C:\\Users\\A&B\\logs')
+  assert.equal(injected.command, 'explorer.exe')
+  assert.deepEqual(injected.args, ['C:\\Users\\A&B\\logs'])
+  assert.equal(injected.hideWindow, false)
   assert.deepEqual(folderLaunchCommand('darwin', '/tmp/dsh'), { command: 'open', args: ['/tmp/dsh'], hideWindow: false })
   assert.deepEqual(folderLaunchCommand('linux', '/tmp/dsh'), { command: 'xdg-open', args: ['/tmp/dsh'], hideWindow: false })
 })

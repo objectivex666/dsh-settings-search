@@ -22,11 +22,12 @@ DSH spreads its settings across sections and plugin pages. To turn off one switc
 - `Ctrl+F` or `⌘F` inside the settings panel focuses the box (v1.10.0). Turn it off on the Settings Search page and `Ctrl+F` goes back to the browser.
 - Pinyin works on Chinese settings: initials like `sz` or full pinyin like `shezhi`. Move with `↑`/`↓`, confirm with `Enter`, dismiss with `Esc`; matched characters are highlighted (v1.5.0).
 - If you do not remember the name, write 「太亮了」 ("too bright") or 「字太小」 ("text too small"); the guesses land under "You may want" (v1.6.0).
-- Picking a result clicks the matching left-nav entry for you. If the target sits in an in-page tab, that tab opens too and the row flashes; when navigation is not possible, the panel shows the path to open by hand.
+- Picking a result clicks the matching left-nav entry for you. If the target sits in an in-page tab, that tab opens too and the row flashes; a target on the standalone Plugins panel (0.3 and later) closes Settings first, switches to that panel, then opens the tab or flashes the card. When navigation is not possible, the panel shows the path to open by hand.
 
 ### Index
 
-- The index holds pages and the options inside them: Plugins-page tabs (`settings.plugins.tab`), the 会话插件 / 全局插件 group titles, general settings rows, and the pre-0.2 plugin-card seats (`settings.plugin.item` / `web-ui.plugin.item`). Results carry a "page › option" breadcrumb (v1.2.0).
+- The index holds pages and the options inside them: general settings rows; the 0.2 Plugins section tabs (`settings.plugins.tab`) and its 会话插件 / 全局插件 group titles; and the 0.3 standalone Plugins panel's tabs (`plugins.tab`, e.g. plugin market, discover, connectors) and official plugin cards (`plugins.item`). Results carry a "page › option" breadcrumb (v1.2.0 / v1.14.3).
+- Panel results carry a "Panel" tag beside their path, so it is clear before picking one that Settings will close. Since 0.3 some settings pages (Shell, Agent Loop, Subagent, web search) exist only as plugin cards; their fields live behind the plugin detail page, so the index holds the card title only.
 - It lives in the local browser. It rebuilds on first install, or when another plugin is installed, updated, enabled, or disabled, and can be rebuilt by hand from the Settings Search page (v1.12.0).
 - The first time the panel opens, the plugin walks every section, reads its options into the index, then returns you to the section you were on. A hint under the search box shows while it runs; afterwards those options are searchable without opening each page (v1.8.0).
 - Settings entries being added, removed, or changed refresh the result list.
@@ -62,7 +63,7 @@ The commands below are for a command-line profile. The desktop app runs its own 
 
 ### Prerequisites
 
-- DSH: 0.2 stable (desktop and `dsh web`) and the older 0.1 builds both work; the plugin picks the interface the running version offers. Verified item by item against 0.2.2-rc.3 (`npm run compat`); behaviour on 0.2.1 and earlier is unchanged.
+- DSH: `engines.dsh` declares `>=0.2.1-rc.2 <0.3.0-0 || ^0.3.0-rc.1` — the 0.2 line from `0.2.1-rc.2` on, plus the 0.3 line from `0.3.0-rc.1` on. DSH gates the plugin on that same field and dsh-market shows it as the host requirement; 0.1 and 0.2.0 are outside the declaration and refuse to load it. Verified item by item against **0.3.0-rc.1** (`npm run compat`, 14/14).
 - Node.js 18 or newer, LTS recommended.
 
 ### From npm (recommended)
@@ -99,6 +100,8 @@ The log route, like every other route here, is open only to DSH's own page and n
 
 - The log is for troubleshooting and is not tamper-evident. Any same-origin script can append to it or wipe it, so do not treat it as audit evidence.
 - The AI API key lives in the current tab's `sessionStorage`: it survives a reload and dies with the tab. A same-origin script can read it, and a DSH plugin can already run arbitrary host code, so this is not an isolation boundary.
+- The log files are readable only by the account running DSH (POSIX mode 0700 for the folder and 0600 for files; older installs are tightened on the next write). The log records search text truncated to 50 characters, so sensitive text pasted into the search box can land on disk — clear the log when that matters.
+- The log route accepts same-origin requests with an `application/json` body only and rejects cross-site and non-JSON requests; "Open log folder" launches at most once per 3 seconds, and a failed launch is not retried inside that window.
 
 ## Manual wiring (when not using the command line)
 
@@ -132,20 +135,24 @@ If it does not connect, check the service URL first. On a cross-origin error, ad
 ```
 lib/index.js        Host half (log file + the `/api/settings-search-log` route)
 lib/client.js       Browser half (search UI, __ModuleLoader__ format)
+icon.svg            Plugins-page icon (exported as `./icon`; used by rows, cards, and the detail header)
+locale/             Plugins-page title and description (`meta.title` / `meta.description`, English and Chinese)
 cordis.patch.yml    Composition patch: inserts the settings-search plugin row
 scripts/check.mjs   Structural self-checks (npm test)
 scripts/ai.test.mjs Mock AI and settings-index regression tests (no model execution)
 scripts/log.test.mjs Host log file and route regression tests (temp dirs; never your own log folder)
+scripts/version-range.mjs SemVer evaluation for the declared host requirement (npm test and compat)
+scripts/range.test.mjs    Regression tests for that evaluation
 ```
 
 ## Development
 
 ```bash
 npm test       # structural checks and mocked Ollama / OpenAI / Anthropic regression tests
-npm run compat # audit compatibility against the Harness installed on this machine
+npm run compat # audit compatibility against the Harness installed on this machine, including engines.dsh
 ```
 
-`npm run compat` reads the local install (auto-detected; `--asar <app.asar>` or `DSH_ASAR=<app.asar>` also work). It checks the surfaces this plugin relies on that belong to no npm API. Run it after a Harness upgrade and the failing lines tell you what moved.
+`npm run compat` reads the local install (auto-detected; `--asar <app.asar>` or `DSH_ASAR=<app.asar>` also work). It checks the surfaces this plugin relies on that belong to no npm API, and confirms that `engines.dsh` admits the running host. Run it after a Harness upgrade and the failing lines tell you what moved.
 
 > Historical note: up to v1.1 the repo shipped `dsh-settings-search.js` (an
 > in-session `cordis_define` dynamic-plugin source). It and the shipping package

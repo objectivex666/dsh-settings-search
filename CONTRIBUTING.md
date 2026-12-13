@@ -10,10 +10,14 @@
 | --- | --- |
 | `lib/index.js` | 宿主半边：日志文件（每天一个、文件名带日期、单文件与目录各 100 MB 上限）与 `GET/POST /api/settings-search-log` 路由 |
 | `lib/client.js` | 浏览器半边：设置面板搜索 UI、设置索引、AI 联想、模型配置导入、日志记录与查看；以 `window.__ModuleLoader__.load({ id, factory })` 形式交付 |
+| `icon.svg` | 插件页图标：通过 `exports["./icon"]` 导出，插件行、卡片与详情页标题都显示它（自包含 SVG，≤256 KiB，36×36） |
+| `locale/en.json` / `locale/zh.json` | 插件页标题与简介：`meta.title` / `meta.description`，通过 `exports["./locale/*.json"]` 导出；目录里只能放按语言命名的 .json，否则宿主会报元数据错误 |
 | `cordis.patch.yml` | 组合补丁：把本插件作为一行插入 profile |
 | `scripts/check.mjs` | 结构自检（宿主导出、manifest 接线、客户端交付形态、版本号、主题令牌白名单） |
 | `scripts/ai.test.mjs` | 浏览器半边回归测试（沙箱内模拟 `window` / `fetch`） |
 | `scripts/log.test.mjs` | 宿主半边日志文件与路由回归测试（真实临时目录） |
+| `scripts/version-range.mjs` | 宿主要求 `engines.dsh` 的 SemVer 求值，自检与兼容审计共用 |
+| `scripts/range.test.mjs` | 上述求值的回归测试 |
 | `scripts/release.mjs` | 发布助手：校验版本、生成双语 Release 正文、打 tag |
 | `README.md` / `README.en.md`、`CHANGELOG.md` / `CHANGELOG.en.md` | 文档一律中英双语成对维护 |
 
@@ -27,21 +31,22 @@
 ## 运行测试
 
 ```bash
-npm test                                  # 结构自检 + 全部回归测试（当前 77 例）
+npm test                                  # 结构自检 + 全部回归测试（当前 93 例）
 node scripts/check.mjs                    # 只跑结构自检
 node --test scripts/ai.test.mjs           # 只跑浏览器半边
 node --test scripts/log.test.mjs          # 只跑宿主半边
+node --test scripts/range.test.mjs        # 只跑宿主要求的 range 求值
 npm run compat                            # 针对本机已安装的 Harness 核对非公开接口
 ```
 
 PR 必须让 `npm test` 全绿。修 Bug 请补一个能复现该 Bug 的用例；加功能请覆盖成功与失败两条路径。
 
-`npm run compat` 检查的是插件依赖、但不属于任何 npm 公开 API 的接口（服务名、Remote 描述符、slot 座位、主题令牌、Fetch 路由、DeepSeek 常量、客户端交付格式）。它需要本机装有 Harness，因此不进入 CI；Harness 升级后先跑一遍，失败项就是本次要适配的地方。
+`npm run compat` 检查的是插件依赖、但不属于任何 npm 公开 API 的接口（服务名、Remote 描述符、slot 座位——包括宿主声明的是哪一代插件页座位——主题令牌、Fetch 路由、DeepSeek 常量、客户端交付格式），并确认声明的 `engines.dsh` 接受当前宿主。它需要本机装有 Harness，因此不进入 CI；Harness 升级后先跑一遍，失败项就是本次要适配的地方。
 
 ## 代码约定
 
 - 纯 ESM，2 空格缩进、单引号、不写分号（与现有代码保持一致）；有意义的导出与内部函数写 JSDoc。
-- 同时兼容 DSH 0.2 正式版与更早版本：客户端优先使用 `remote.*` 命名空间，缺失时再回退旧接口（例如 `connection.api`）；不要假定某一代接口一定存在。
+- 同时兼容多代 DSH：`engines.dsh` 明确声明这一版真正支持的宿主版本线，代码优先使用可用的最新接口（`remote.*`、0.3 的独立插件面板座位），缺失时回退到 0.2 的设置内标签（`settings.plugins.tab`）。0.1 时代的 `connection.api`、旧 `pluginManager` 服务与旧卡片座位已删除，不要把它们加回来——它们不在 `engines.dsh` 的声明范围内。放宽或收紧 `engines.dsh` 都要有对应的审计证据（针对那条宿主线跑 `npm run compat`），并同步 README 与 CHANGELOG。
 - 客户端 bundle 必须保持 `window.__ModuleLoader__.load({ id: 包名, factory })` 形态，导出 `apply` / `inject`，不要在工厂之外产生副作用。
 - `lib/client.js` 里的 `PKG_VERSION` 必须与 `package.json` 的 `version` 完全一致（`scripts/check.mjs` 会拦）。
 - 样式只能使用 DSH 主题表里确实存在的 `--dsw-*` 令牌；`scripts/check.mjs` 维护着一份已核对的令牌白名单，新增令牌前请先在正式版主题表里确认。
