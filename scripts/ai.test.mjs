@@ -237,8 +237,8 @@ test('persistent settings index reuses matching fingerprints and drops invalid r
     },
   }
   assert.equal(Object.keys(api.serializeHarvest(new Map())).length, 0)
-  sandbox.localStorage.setItem('dsh-settings-search:index:v4', JSON.stringify({
-    version: 4,
+  sandbox.localStorage.setItem('dsh-settings-search:index:v5', JSON.stringify({
+    version: 5,
     fingerprint: 'manager:test',
     updatedAt: 1,
     harvest: records,
@@ -278,11 +278,12 @@ test('persistent settings index reuses matching fingerprints and drops invalid r
 
 test('readIndexCache rejects malformed and legacy persisted index payloads', () => {
   const { api, sandbox } = load()
+  const legacyV4 = JSON.stringify({ version: 4, fingerprint: 'manager:v4', updatedAt: 1, harvest: {} })
   const legacyV3 = JSON.stringify({ version: 3, fingerprint: 'manager:v3', updatedAt: 1, harvest: {} })
   const legacyV2 = JSON.stringify({ version: 2, fingerprint: 'manager:v2', updatedAt: 1, harvest: {} })
   const legacyV1 = JSON.stringify({ version: 1, fingerprint: 'manager:old', updatedAt: 1, harvest: {} })
-  for (const value of ['{', '{"version":4}', 'null', legacyV3, legacyV2, legacyV1]) {
-    sandbox.localStorage.setItem('dsh-settings-search:index:v4', value)
+  for (const value of ['{', '{"version":5}', 'null', legacyV4, legacyV3, legacyV2, legacyV1]) {
+    sandbox.localStorage.setItem('dsh-settings-search:index:v5', value)
     assert.equal(api.readIndexCache(), null)
   }
 })
@@ -294,6 +295,7 @@ test('writing the index uses the current schema and drops the legacy cache key',
   sandbox.localStorage.setItem('dsh-settings-search:index:v2', JSON.stringify({ version: 2, fingerprint: 'manager:test', updatedAt: 1, harvest: records }))
   sandbox.localStorage.setItem('dsh-settings-search:index:v3', JSON.stringify({ version: 3, fingerprint: 'manager:test', updatedAt: 1, harvest: records }))
   sandbox.localStorage.setItem('dsh-settings-search:index:v4', JSON.stringify({ version: 4, fingerprint: 'manager:test', updatedAt: 1, harvest: records }))
+  sandbox.localStorage.setItem('dsh-settings-search:index:v5', JSON.stringify({ version: 5, fingerprint: 'manager:test', updatedAt: 1, harvest: records }))
   api.apply({
     effect: (fn) => fn(),
     get: () => null,
@@ -311,8 +313,9 @@ test('writing the index uses the current schema and drops the legacy cache key',
   assert.equal(sandbox.localStorage.getItem('dsh-settings-search:index:v1'), null)
   assert.equal(sandbox.localStorage.getItem('dsh-settings-search:index:v2'), null)
   assert.equal(sandbox.localStorage.getItem('dsh-settings-search:index:v3'), null)
-  const raw = JSON.parse(sandbox.localStorage.getItem('dsh-settings-search:index:v4'))
-  assert.equal(raw.version, 4)
+  assert.equal(sandbox.localStorage.getItem('dsh-settings-search:index:v4'), null)
+  const raw = JSON.parse(sandbox.localStorage.getItem('dsh-settings-search:index:v5'))
+  assert.equal(raw.version, 5)
   assert.equal(raw.fingerprint, 'manager:next')
 })
 
@@ -1177,6 +1180,83 @@ test('a Plugins-panel card is flashed after returning to the Installed tab', asy
   // returns to it instead of flashing nothing while another tab is shown.
   assert.equal(installedTab.clicked, 1)
   assert.equal(discoverTab.clicked, 0)
+})
+
+test('rc.5 plugin slots are descriptions; cards harvest by data-plugin-item and control stays inside the card', () => {
+  const card = (id, label, description) => el('li', { attr: { 'data-plugin-item': id } }, [
+    el('button', { class: 'X_title', text: label }, []),
+    el('span', { class: 'X_cardDesc' }, [
+      el('div', { attr: { 'data-slot': 'plugins.item' } }, [el('div', { text: description })]),
+    ]),
+    el('div', { attr: { 'data-slot': 'plugins.item.control' } }, [el('button', { text: '启用' }, [])]),
+  ])
+  const root = el('div', {}, [
+    card('cua', '自动电脑操作', '允许智能体直接操作电脑上的应用程序。'),
+    card('voice-input', '语音输入', '云端识别转写录音。'),
+  ])
+  const ctx = panelPageCtx()
+  const entries = ctx.slots.entries
+  ctx.slots.entries = (slot) => {
+    if (slot !== 'plugins.item') return entries(slot)
+    // Registration order is deliberately the reverse of DOM order: a correct
+    // harvest pairs by data-plugin-item, not by position in the description
+    // slot's wrapper list.
+    return [panelEntry('voice-input', '语音输入', -1), panelEntry('cua', '自动电脑操作')]
+  }
+  const { api, sandbox } = load()
+  sandbox.document = fakeDocument(root)
+  api.apply(ctx)
+  const model = api.__indexTestModel
+  assert.equal(model.runHarvest(), true)
+  const deep = model.readDeep()
+  const cards = deep.filter((item) => item.slot === 'plugins.item')
+  assert.equal(cards.length, 2, 'plugins.item.control must not become a third card')
+  const cua = cards.find((item) => item.id === 'cua')
+  const voice = cards.find((item) => item.id === 'voice-input')
+  assert.equal(cua.label, '自动电脑操作')
+  assert.match(cua.hay, /允许智能体直接操作电脑/)
+  assert.doesNotMatch(cua.hay, /云端识别转写录音/)
+  assert.equal(cua.rowIndex, 0)
+  assert.equal(voice.rowIndex, 1)
+  assert.match(voice.hay, /云端识别转写录音/)
+  assert.ok(deep.every((item) => item.label !== '允许智能体直接操作电脑上的应用程序。'),
+    'a card description must not be indexed as a separate setting')
+})
+
+test('rc.5 official plugin cards flash by data-plugin-item without a tab strip and with a same-label decoy', async () => {
+  const card = (id, label, description) => {
+    const node = el('li', { attr: { 'data-plugin-item': id } }, [
+      el('button', { class: 'X_title', text: label }, []),
+      el('span', { class: 'X_cardDesc' }, [
+        el('div', { attr: { 'data-slot': 'plugins.item' } }, [el('div', { text: description })]),
+      ]),
+      el('div', { attr: { 'data-slot': 'plugins.item.control' } }, [el('button', { text: '启用' }, [])]),
+    ])
+    const seen = { scrolled: 0, flashed: 0 }
+    node.scrollIntoView = () => { seen.scrolled += 1 }
+    node.classList = {
+      add: (name) => { if (name === 'sss-flash') seen.flashed += 1 },
+      remove: () => {},
+    }
+    return { node, seen }
+  }
+  const decoy = card('other', '自动电脑操作', '另一张同名卡片的说明。')
+  const target = card('cua', '自动电脑操作', '允许智能体直接操作电脑上的应用程序。')
+  // DSH 0.3.0-rc.5 omits the tab strip entirely when no plugin contributes a
+  // tab. The card list is still ready; waiting for an Installed tab would
+  // reject every official-card jump on that composition.
+  const root = el('div', {}, [decoy.node, target.node])
+  const { api, sandbox } = load()
+  sandbox.document = fakeDocument(root)
+  const navigator = api.createNavigator({ get: () => ({ selectPanel() {} }) })
+  const jumped = await navigator.jumpToOption({
+    panelId: 'plugins', tab: false, label: '自动电脑操作', parentLabel: '插件', slot: 'plugins.item', id: 'cua', rowIndex: 1,
+  })
+  assert.equal(jumped, true)
+  assert.equal(target.seen.scrolled, 1, 'the whole anchored card must be scrolled into view')
+  assert.equal(target.seen.flashed, 1, 'the whole anchored card must be flashed, including its rc.5 control')
+  assert.equal(decoy.seen.scrolled, 0, 'a same-label card must not win over the entry id')
+  assert.equal(decoy.seen.flashed, 0)
 })
 
 test('an unreachable panel reports a failed jump instead of a false one', async () => {

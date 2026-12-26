@@ -259,9 +259,23 @@ const main = () => {
       const manager = clientSourceOf(archive, 'dsh-client-ui-plugin-manager', cache)
       mustInclude(manager, 'pluginNavigation', 'the cross-plugin pluginNavigation face is gone')
       mustInclude(manager, 'openList', 'pluginNavigation.openList is gone')
+      mustInclude(manager, 'data-plugin-item', 'official plugin cards lost their data-plugin-item anchor')
       const sidebar = clientSourceOf(archive, 'dsh-client-ui-sidebar', cache)
       mustInclude(sidebar, '"aria-label":label', 'sidebar panel buttons no longer carry their label')
-      return 'modal + navCell + header/close + pluginNavigation + sidebar aria-label'
+      return 'modal + navCell + header/close + pluginNavigation + data-plugin-item + sidebar aria-label'
+    })
+
+    check('the rc.5 official-card control seat is still declared under the Plugins page', () => {
+      // DSH 0.3.0-rc.5 adds plugins.item.control beside each official card's
+      // action row and renders the plugins.item slot as the card DESCRIPTION.
+      // Our jump anchors on the outer data-plugin-item card, so the new control
+      // is flashed with it and must remain a keyed child of the same page.
+      // Earlier 0.3 prereleases do not have this seat; accept that layout.
+      const manager = clientSourceOf(archive, 'dsh-client-ui-plugin-manager', cache)
+      if (!manager.includes('plugins.item.control')) return 'not present (pre-rc.5 layout)'
+      mustInclude(manager, '"plugins.item.control":{kind:', 'plugins.item.control is not a child of the Plugins page')
+      mustInclude(manager, '`plugins.item.control`', 'the Plugin Manager no longer renders plugins.item.control')
+      return 'plugins.item.control keyed child + rendered in the official card'
     })
 
     check('the declared engines.dsh admits this Harness', () => {

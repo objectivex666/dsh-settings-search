@@ -2,6 +2,18 @@
 
 The changelog is bilingual; see [CHANGELOG.md](./CHANGELOG.md) for the Chinese version.
 
+## v1.14.4
+
+### Adaptation for Harness 0.3.0-rc.5
+- This release is verified against the running **0.3.0-rc.5**. `engines.dsh` stays `>=0.2.1-rc.2 <0.3.0-0 || ^0.3.0-rc.1`: it already admits rc.5 while continuing to cover the declared 0.2 line and 0.3 prereleases. The upgrade guides for rc.1 (retired Computer Use bundle) and rc.2 (Chat-mode tools and the default Computer Use skill) do not touch the settings, Plugins-panel, or log surfaces this plugin uses. `npm run compat` passes **16/16** against rc.5, with new assertions for the `data-plugin-item` card anchor and the `plugins.item.control` seat.
+- Official plugin cards are now indexed and flashed through the real card anchor. On rc.5 the `plugins.item` seat renders only the card description: Plugin Manager owns the `li[data-plugin-item="<entry id>"]` card and adds `plugins.item.control`. The old reader treated description nodes as cards, so descriptions could be paired with the wrong ids and the real card was never flashed. Harvesting now pairs title, description text, and row index by `data-plugin-item`; the jump finds the outer card by entry id and flashes the whole card, including the new control.
+- Official-card jumps work on a minimal profile with no contributed tabs. rc.5 omits the tab strip when no plugin contributes a tab; the old logic waited for the Installed tab forever, so every card jump failed and kept Settings open. With no strip, list readiness now follows whether the card list has mounted; when a strip exists, the jump still returns to Installed.
+- Standalone-panel tabs and cards are indexed straight from their slot registrations, without first opening the Plugins panel. When the initial Settings warm pass runs before that page has rendered, entries such as 子智能体 (Subagent) and 连接器 (Connectors) are still searchable.
+
+### Fixes
+- The persisted index schema is now **v5**. A v4 cache could already contain rc.5 card descriptions paired with the wrong card ids, so an upgrade rebuilds automatically and drops the v1–v4 keys on the next write.
+- Two rc.5 regression cases cover harvesting when the description slots register in reverse order, and flashing the exact `data-plugin-item` card when there is no tab strip and another card has the same label. `npm test` now runs **95 cases** (94 pass; one POSIX permission case is skipped on Windows).
+
 ## v1.14.3
 
 ### Features and adaptation for Harness 0.3.0-rc.1

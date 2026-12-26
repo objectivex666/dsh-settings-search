@@ -203,8 +203,10 @@ check(/const jumpToPanelOption = async/.test(source),
   'lib/client.js must route standalone-panel results through jumpToPanelOption')
 check(source.includes('[data-shortcut-modal="settings"]'),
   'a panel jump must close the settings modal by its shell marker')
-check(source.includes("'dsh-settings-search:index:v4'"),
-  'the index schema must be v4: panel seats are absent from older caches')
+check(source.includes("'dsh-settings-search:index:v5'"),
+  'the index schema must be v5: v4 could pair rc.5 card descriptions with the wrong card ids')
+check(source.includes("'[data-plugin-item]'"),
+  'official plugin cards must be harvested through the Plugin Manager card anchors')
 
 // 7. Network hardening: the non-AI JSON reads go through the byte-ceiling
 //    parser, and the search box caps what a paste can hand the filter loop.

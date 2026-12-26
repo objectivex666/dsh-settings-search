@@ -22,11 +22,11 @@ DSH spreads its settings across sections and plugin pages. To turn off one switc
 - `Ctrl+F` or `⌘F` inside the settings panel focuses the box (v1.10.0). Turn it off on the Settings Search page and `Ctrl+F` goes back to the browser.
 - Pinyin works on Chinese settings: initials like `sz` or full pinyin like `shezhi`. Move with `↑`/`↓`, confirm with `Enter`, dismiss with `Esc`; matched characters are highlighted (v1.5.0).
 - If you do not remember the name, write 「太亮了」 ("too bright") or 「字太小」 ("text too small"); the guesses land under "You may want" (v1.6.0).
-- Picking a result clicks the matching left-nav entry for you. If the target sits in an in-page tab, that tab opens too and the row flashes; a target on the standalone Plugins panel (0.3 and later) closes Settings first, switches to that panel, then opens the tab or flashes the card. When navigation is not possible, the panel shows the path to open by hand.
+- Picking a result clicks the matching left-nav entry for you. If the target sits in an in-page tab, that tab opens too and the row flashes; a target on the standalone Plugins panel (0.3 and later) closes Settings first, switches to that panel, then opens the tab or flashes the card. A minimal profile with no contributed tabs still lands on the official plugin card; when navigation is not possible, the panel shows the path to open by hand.
 
 ### Index
 
-- The index holds pages and the options inside them: general settings rows; the 0.2 Plugins section tabs (`settings.plugins.tab`) and its 会话插件 / 全局插件 group titles; and the 0.3 standalone Plugins panel's tabs (`plugins.tab`, e.g. plugin market, discover, connectors) and official plugin cards (`plugins.item`). Results carry a "page › option" breadcrumb (v1.2.0 / v1.14.3).
+- The index holds pages and the options inside them: general settings rows; the 0.2 Plugins section tabs (`settings.plugins.tab`) and its 会话插件 / 全局插件 group titles; and the 0.3 standalone Plugins panel's tabs (`plugins.tab`, e.g. plugin market, discover, connectors) and official plugin cards (`plugins.item`). Panel tabs and cards come straight from their slot registrations, so opening the Plugins panel first is not required; a card's description text and row index pair with Plugin Manager's `data-plugin-item` anchor, and the whole card flashes on jump (v1.2.0 / v1.14.4). Results carry a "page › option" breadcrumb.
 - Panel results carry a "Panel" tag beside their path, so it is clear before picking one that Settings will close. Since 0.3 some settings pages (Shell, Agent Loop, Subagent, web search) exist only as plugin cards; their fields live behind the plugin detail page, so the index holds the card title only.
 - It lives in the local browser. It rebuilds on first install, or when another plugin is installed, updated, enabled, or disabled, and can be rebuilt by hand from the Settings Search page (v1.12.0).
 - The first time the panel opens, the plugin walks every section, reads its options into the index, then returns you to the section you were on. A hint under the search box shows while it runs; afterwards those options are searchable without opening each page (v1.8.0).
@@ -63,7 +63,7 @@ The commands below are for a command-line profile. The desktop app runs its own 
 
 ### Prerequisites
 
-- DSH: `engines.dsh` declares `>=0.2.1-rc.2 <0.3.0-0 || ^0.3.0-rc.1` — the 0.2 line from `0.2.1-rc.2` on, plus the 0.3 line from `0.3.0-rc.1` on. DSH gates the plugin on that same field and dsh-market shows it as the host requirement; 0.1 and 0.2.0 are outside the declaration and refuse to load it. Verified item by item against **0.3.0-rc.1** (`npm run compat`, 14/14).
+- DSH: `engines.dsh` declares `>=0.2.1-rc.2 <0.3.0-0 || ^0.3.0-rc.1` — the 0.2 line from `0.2.1-rc.2` on, plus the 0.3 line from `0.3.0-rc.1` on. DSH gates the plugin on that same field and dsh-market shows it as the host requirement; 0.1 and 0.2.0 are outside the declaration and refuse to load it. Verified item by item against **0.3.0-rc.5** (`npm run compat`, 16/16).
 - Node.js 18 or newer, LTS recommended.
 
 ### From npm (recommended)
